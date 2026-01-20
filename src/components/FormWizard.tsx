@@ -164,8 +164,8 @@ export default function FormWizard({ sections, onComplete }: FormWizardProps) {
       <div className="flex-1 flex flex-col">
         <div
           className={`
-            flex-1 transition-all duration-300
-            ${isTransitioning ? 'opacity-0 transform translate-x-4' : 'opacity-100 transform translate-x-0'}
+            flex-1 transition-opacity duration-300
+            ${isTransitioning ? 'opacity-0' : 'opacity-100'}
           `}
         >
           {/* Field label and description */}
