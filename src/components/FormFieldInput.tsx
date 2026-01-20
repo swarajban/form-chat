@@ -20,7 +20,7 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
     return () => clearTimeout(timer)
   }, [field.id])
 
-  const commonInputClasses = "w-full px-5 py-4 text-xl border-2 border-gray-200 rounded-2xl focus:border-primary-500 focus:ring-4 focus:ring-primary-100 transition-all outline-none"
+  const commonInputClasses = "w-full px-5 py-4 text-xl text-gray-900 bg-white border-2 border-gray-200 rounded-2xl focus:border-primary-500 focus:ring-4 focus:ring-primary-100 transition-all outline-none placeholder:text-gray-400"
 
   switch (field.type) {
     case 'text':
