@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
     // Call Claude to analyze the PDF
     const response = await anthropic.messages.create({
       model: 'claude-sonnet-4-20250514',
-      max_tokens: 8000,
+      max_tokens: 16000,
       messages: [
         {
           role: 'user',
@@ -37,53 +37,22 @@ export async function POST(request: NextRequest) {
             },
             {
               type: 'text',
-              text: `You are an expert at analyzing PDF forms and extracting the fields that need to be filled out.
+              text: `Analyze this PDF form and extract the key fields that need to be filled out. Be concise - consolidate similar fields and focus on the most important information.
 
-Analyze this PDF form and extract ALL fillable fields. For each field, identify:
-1. The field label/name
-2. The type of input needed (text, date, checkbox, radio, select, etc.)
-3. Whether it appears to be required
-4. Any options for select/radio/checkbox fields
-5. Any helpful context about what information is expected
+Return a JSON object (no markdown, no code blocks) with this structure:
+{"sections":[{"id":"section-id","title":"Section Title","description":"Brief description","fields":[{"id":"field-id","label":"Question to ask user","type":"text|textarea|number|date|email|phone|select|multiselect|radio","required":true,"placeholder":"hint","options":["opt1","opt2"]}]}]}
 
-Group related fields into logical sections (e.g., "Personal Information", "Contact Details", "Medical History", etc.).
+Guidelines:
+- Group related fields into 8-12 logical sections max
+- Combine similar checkbox lists into single multiselect fields
+- For large lists of conditions (medical history, symptoms), group into categories with multiselect
+- Use "radio" for Yes/No, "multiselect" for check-all-that-apply, "select" for pick-one
+- Keep field labels as friendly questions
+- Only include placeholder for text inputs, options for select/radio/multiselect
+- Skip helpText to save space - make labels self-explanatory
+- Prioritize: personal info, contact, medical history, current medications, allergies, lifestyle
 
-Return your analysis as a JSON object with this exact structure:
-{
-  "sections": [
-    {
-      "id": "unique-section-id",
-      "title": "Section Title",
-      "description": "Brief description of this section",
-      "fields": [
-        {
-          "id": "unique-field-id",
-          "label": "Field Label (as a question or clear prompt)",
-          "type": "text|textarea|number|date|email|phone|select|multiselect|checkbox|radio|address|name",
-          "required": true|false,
-          "placeholder": "Example placeholder text",
-          "helpText": "Additional context to help user understand what to enter",
-          "options": ["Option 1", "Option 2"] // only for select, multiselect, radio, checkbox types
-        }
-      ]
-    }
-  ]
-}
-
-Important guidelines:
-- Convert field labels into friendly, conversational questions where appropriate
-- Group related fields logically (personal info together, address fields together, medical conditions together, etc.)
-- For checkbox lists (like medical conditions), use "multiselect" type with all options
-- For Yes/No questions, use "radio" type with ["Yes", "No"] options
-- For single checkboxes, use "checkbox" type
-- For tables (like medications, allergies), create appropriate text/textarea fields
-- Make placeholder text helpful and specific
-- Add helpText for complex or sensitive questions
-- Use appropriate field types: date for dates, email for emails, phone for phone numbers
-- For address fields that span multiple inputs (street, city, state, zip), you can either create separate fields or use the "address" type
-- For name fields (first, middle, last), create separate fields or use "name" type for full name
-
-Return ONLY the JSON object, no other text.`,
+Return ONLY valid JSON, no markdown formatting.`,
             },
           ],
         },
@@ -99,12 +68,12 @@ Return ONLY the JSON object, no other text.`,
     // Parse the JSON response
     let sections: FormSection[]
     try {
-      // Try to extract JSON from the response (handle potential markdown code blocks)
       let jsonStr = content.text.trim()
+
+      // Remove markdown code blocks if present
       if (jsonStr.startsWith('```json')) {
         jsonStr = jsonStr.slice(7)
-      }
-      if (jsonStr.startsWith('```')) {
+      } else if (jsonStr.startsWith('```')) {
         jsonStr = jsonStr.slice(3)
       }
       if (jsonStr.endsWith('```')) {
@@ -112,10 +81,21 @@ Return ONLY the JSON object, no other text.`,
       }
       jsonStr = jsonStr.trim()
 
+      // Try to find JSON object in the response
+      const jsonMatch = jsonStr.match(/\{[\s\S]*\}/)
+      if (jsonMatch) {
+        jsonStr = jsonMatch[0]
+      }
+
       const parsed = JSON.parse(jsonStr)
       sections = parsed.sections
+
+      if (!sections || !Array.isArray(sections)) {
+        throw new Error('Invalid sections format')
+      }
     } catch (parseError) {
-      console.error('Failed to parse Claude response:', content.text)
+      console.error('Failed to parse Claude response:', content.text.substring(0, 500))
+      console.error('Parse error:', parseError)
       throw new Error('Failed to parse form analysis')
     }
 
