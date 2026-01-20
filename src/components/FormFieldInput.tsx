@@ -85,7 +85,7 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
                 w-full px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all
                 ${value === option
                   ? 'border-primary-500 bg-primary-50 text-primary-700'
-                  : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                  : 'border-gray-200 bg-white text-gray-900 hover:border-gray-300 hover:bg-gray-50'
                 }
               `}
             >
@@ -106,7 +106,7 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
       const selectedValues = (value as string[]) || []
       return (
         <div className="space-y-3">
-          <p className="text-sm text-gray-500 mb-2">Select all that apply</p>
+          <p className="text-sm text-gray-600 mb-2">Select all that apply</p>
           {field.options?.map((option) => (
             <button
               key={option}
@@ -120,7 +120,7 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
                 w-full px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all
                 ${selectedValues.includes(option)
                   ? 'border-primary-500 bg-primary-50 text-primary-700'
-                  : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                  : 'border-gray-200 bg-white text-gray-900 hover:border-gray-300 hover:bg-gray-50'
                 }
               `}
             >
@@ -156,7 +156,7 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
                 w-full px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all
                 ${value === option
                   ? 'border-primary-500 bg-primary-50 text-primary-700'
-                  : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                  : 'border-gray-200 bg-white text-gray-900 hover:border-gray-300 hover:bg-gray-50'
                 }
               `}
             >
@@ -187,7 +187,7 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
             px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all inline-flex items-center gap-3
             ${value
               ? 'border-primary-500 bg-primary-50 text-primary-700'
-              : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+              : 'border-gray-200 bg-white text-gray-900 hover:border-gray-300 hover:bg-gray-50'
             }
           `}
         >
