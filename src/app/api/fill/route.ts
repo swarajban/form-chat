@@ -1,6 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
+import Anthropic from '@anthropic-ai/sdk'
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { CollectedData } from '@/lib/types'
+
+const anthropic = new Anthropic({
+  apiKey: process.env.ANTHROPIC_KEY,
+})
+
+interface TextAnnotation {
+  text: string
+  page: number
+  x: number
+  y: number
+  fontSize?: number
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,209 +27,169 @@ export async function POST(request: NextRequest) {
 
     const collectedData: CollectedData = JSON.parse(dataStr)
 
-    // Create a new PDF with the collected data as a clean summary
-    const summaryDoc = await PDFDocument.create()
-    const font = await summaryDoc.embedFont(StandardFonts.Helvetica)
-    const boldFont = await summaryDoc.embedFont(StandardFonts.HelveticaBold)
-
-    // Format the data nicely
-    const formatValue = (value: string | string[] | boolean): string => {
-      if (Array.isArray(value)) {
-        return value.join(', ')
-      }
-      if (typeof value === 'boolean') {
-        return value ? 'Yes' : 'No'
-      }
-      return String(value || '')
-    }
-
-    // Group data by sections based on field ID prefixes
-    const sections: { [key: string]: { [key: string]: string } } = {}
-
+    // Format collected data for the prompt
+    const formattedData: { [key: string]: string } = {}
     for (const [key, value] of Object.entries(collectedData)) {
-      const formattedValue = formatValue(value)
-      if (!formattedValue) continue
-
-      // Try to determine section from key
-      const parts = key.split('-')
-      let sectionName = 'General Information'
-
-      if (key.includes('address') || key.includes('city') || key.includes('state') || key.includes('zip')) {
-        sectionName = 'Address Information'
-      } else if (key.includes('phone') || key.includes('email') || key.includes('fax')) {
-        sectionName = 'Contact Information'
-      } else if (key.includes('medical') || key.includes('condition') || key.includes('disease') || key.includes('history')) {
-        sectionName = 'Medical History'
-      } else if (key.includes('medication') || key.includes('supplement') || key.includes('allergy')) {
-        sectionName = 'Medications & Allergies'
-      } else if (key.includes('emergency')) {
-        sectionName = 'Emergency Contact'
-      } else if (key.includes('pharmacy')) {
-        sectionName = 'Pharmacy Information'
-      } else if (key.includes('physician') || key.includes('doctor')) {
-        sectionName = 'Physician Information'
-      } else if (parts[0] && parts[0].length > 2) {
-        sectionName = parts[0].charAt(0).toUpperCase() + parts[0].slice(1).replace(/-/g, ' ')
+      if (Array.isArray(value)) {
+        formattedData[key] = value.join(', ')
+      } else if (typeof value === 'boolean') {
+        formattedData[key] = value ? 'Yes' : 'No'
+      } else if (value) {
+        formattedData[key] = String(value)
       }
-
-      if (!sections[sectionName]) {
-        sections[sectionName] = {}
-      }
-
-      // Clean up the key for display
-      const displayKey = key
-        .replace(/-/g, ' ')
-        .replace(/\b\w/g, l => l.toUpperCase())
-
-      sections[sectionName][displayKey] = formattedValue
     }
 
-    // Create pages with the summary
-    let currentPage = summaryDoc.addPage([612, 792]) // Letter size
-    let yPosition = 750
-    const leftMargin = 50
-    const lineHeight = 16
-    const sectionSpacing = 25
+    // Load the original PDF
+    const pdfBytes = await pdfFile.arrayBuffer()
+    const base64 = Buffer.from(pdfBytes).toString('base64')
 
-    // Title
-    currentPage.drawText('Form Data Summary', {
-      x: leftMargin,
-      y: yPosition,
-      size: 20,
-      font: boldFont,
-      color: rgb(0, 0, 0),
+    // Use Claude to determine precise coordinates
+    const response = await anthropic.messages.create({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 16000,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'document',
+              source: {
+                type: 'base64',
+                media_type: 'application/pdf',
+                data: base64,
+              },
+            },
+            {
+              type: 'text',
+              text: `You are a PDF form filling expert. Your task is to place text at EXACT coordinates on this form.
+
+CRITICAL COORDINATE SYSTEM INFO:
+- PDF uses points (1 inch = 72 points)
+- Letter size: 612 points wide, 792 points tall
+- Origin (0,0) is BOTTOM-LEFT corner
+- Y increases going UP (so y=792 is top, y=0 is bottom)
+- X increases going RIGHT (x=0 is left edge, x=612 is right edge)
+
+FORM LAYOUT REFERENCE (for page 1 of typical medical form):
+- Top margin starts around y=750
+- Each line of text is roughly 18-20 points apart
+- Left margin is around x=50-70
+- Form field blanks (lines) typically start after the label
+- First Name field is usually around x=100, Last Name around x=400
+
+USER'S DATA TO PLACE:
+${JSON.stringify(formattedData, null, 2)}
+
+TASK: Look at each page of the PDF carefully. For each piece of user data, find the EXACT blank field where it belongs and calculate precise coordinates.
+
+OUTPUT FORMAT - Return a JSON array (no markdown):
+[{"text":"value","page":0,"x":123,"y":456,"fontSize":9}]
+
+RULES:
+1. Use fontSize 9 or 10 (small enough to fit in fields)
+2. Place text INSIDE the blank lines, not on top of labels
+3. For checkboxes, use "X" centered in the box
+4. Page numbers are 0-indexed (first page = 0)
+5. Measure carefully - look at where blank underlines START
+6. For multi-word fields, start at the LEFT edge of the blank
+7. Y coordinate should place text ABOVE the underline (add ~3 points)
+8. Only include fields that have data to fill
+
+EXAMPLE for a name field with underline from x=100 to x=200 at y=700:
+{"text":"John","page":0,"x":102,"y":703,"fontSize":9}
+
+Be VERY precise. Look at each field location carefully before outputting coordinates.
+
+Return ONLY the JSON array.`,
+            },
+          ],
+        },
+      ],
     })
-    yPosition -= 30
 
-    currentPage.drawText('Use this summary to fill out your form', {
-      x: leftMargin,
-      y: yPosition,
-      size: 10,
-      font: font,
-      color: rgb(0.4, 0.4, 0.4),
-    })
-    yPosition -= 40
+    // Extract the JSON from Claude's response
+    const content = response.content[0]
+    if (content.type !== 'text') {
+      throw new Error('Unexpected response type')
+    }
 
-    // Draw sections
-    for (const [sectionName, fields] of Object.entries(sections)) {
-      // Check if we need a new page
-      if (yPosition < 100) {
-        currentPage = summaryDoc.addPage([612, 792])
-        yPosition = 750
+    let annotations: TextAnnotation[]
+    try {
+      let jsonStr = content.text.trim()
+
+      // Remove markdown code blocks if present
+      if (jsonStr.startsWith('```json')) {
+        jsonStr = jsonStr.slice(7)
+      } else if (jsonStr.startsWith('```')) {
+        jsonStr = jsonStr.slice(3)
+      }
+      if (jsonStr.endsWith('```')) {
+        jsonStr = jsonStr.slice(0, -3)
+      }
+      jsonStr = jsonStr.trim()
+
+      // Find JSON array in response
+      const arrayMatch = jsonStr.match(/\[[\s\S]*\]/)
+      if (arrayMatch) {
+        jsonStr = arrayMatch[0]
       }
 
-      // Section header
-      currentPage.drawText(sectionName, {
-        x: leftMargin,
-        y: yPosition,
-        size: 14,
-        font: boldFont,
-        color: rgb(0.1, 0.4, 0.7),
-      })
-      yPosition -= 5
+      annotations = JSON.parse(jsonStr)
 
-      // Draw line under section header
-      currentPage.drawLine({
-        start: { x: leftMargin, y: yPosition },
-        end: { x: 562, y: yPosition },
-        thickness: 1,
-        color: rgb(0.8, 0.8, 0.8),
-      })
-      yPosition -= lineHeight
+      if (!Array.isArray(annotations)) {
+        throw new Error('Response is not an array')
+      }
+    } catch (parseError) {
+      console.error('Failed to parse Claude response:', content.text.substring(0, 1000))
+      console.error('Parse error:', parseError)
+      throw new Error('Failed to determine form field positions')
+    }
 
-      // Fields
-      for (const [fieldName, fieldValue] of Object.entries(fields)) {
-        if (yPosition < 50) {
-          currentPage = summaryDoc.addPage([612, 792])
-          yPosition = 750
-        }
+    console.log(`Placing ${annotations.length} text annotations on PDF`)
 
-        // Field name
-        currentPage.drawText(`${fieldName}:`, {
-          x: leftMargin,
-          y: yPosition,
-          size: 10,
-          font: boldFont,
-          color: rgb(0.3, 0.3, 0.3),
-        })
+    // Load the PDF and add text annotations
+    const pdfDoc = await PDFDocument.load(pdfBytes)
+    const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
+    const pages = pdfDoc.getPages()
 
-        // Field value - handle long text
-        const maxWidth = 350
-        const valueX = 200
-        let valueText = fieldValue
+    for (const annotation of annotations) {
+      const pageIndex = annotation.page || 0
+      if (pageIndex >= 0 && pageIndex < pages.length && annotation.text) {
+        const page = pages[pageIndex]
+        const fontSize = annotation.fontSize || 9
 
-        // Truncate if too long
-        if (valueText.length > 60) {
-          // Wrap text
-          const words = valueText.split(' ')
-          let line = ''
-          let lines: string[] = []
+        // Validate coordinates are reasonable
+        const x = Math.max(0, Math.min(612, annotation.x))
+        const y = Math.max(0, Math.min(792, annotation.y))
 
-          for (const word of words) {
-            if ((line + word).length > 55) {
-              lines.push(line.trim())
-              line = word + ' '
-            } else {
-              line += word + ' '
-            }
-          }
-          if (line.trim()) lines.push(line.trim())
-
-          for (let i = 0; i < Math.min(lines.length, 3); i++) {
-            currentPage.drawText(lines[i], {
-              x: valueX,
-              y: yPosition - (i * lineHeight),
-              size: 10,
-              font: font,
-              color: rgb(0, 0, 0),
-            })
-          }
-          yPosition -= (Math.min(lines.length, 3) - 1) * lineHeight
-        } else {
-          currentPage.drawText(valueText, {
-            x: valueX,
-            y: yPosition,
-            size: 10,
+        try {
+          page.drawText(String(annotation.text), {
+            x: x,
+            y: y,
+            size: fontSize,
             font: font,
             color: rgb(0, 0, 0),
           })
+        } catch (drawError) {
+          console.error(`Error drawing text "${annotation.text}" at (${x}, ${y}):`, drawError)
         }
-
-        yPosition -= lineHeight
       }
-
-      yPosition -= sectionSpacing
     }
 
-    // Add a final note
-    if (yPosition < 100) {
-      currentPage = summaryDoc.addPage([612, 792])
-      yPosition = 750
-    }
-
-    yPosition -= 20
-    currentPage.drawText('Generated by Form Chat', {
-      x: leftMargin,
-      y: 30,
-      size: 8,
-      font: font,
-      color: rgb(0.6, 0.6, 0.6),
-    })
-
-    // Save the summary PDF
-    const summaryPdfBytes = await summaryDoc.save()
+    // Save the modified PDF
+    const filledPdfBytes = await pdfDoc.save()
 
     // Return the filled PDF
-    return new NextResponse(Buffer.from(summaryPdfBytes), {
+    return new NextResponse(Buffer.from(filledPdfBytes), {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': 'attachment; filename="form-data-summary.pdf"',
+        'Content-Disposition': 'attachment; filename="filled-form.pdf"',
       },
     })
   } catch (error) {
-    console.error('Error creating PDF summary:', error)
+    console.error('Error filling PDF:', error)
     return NextResponse.json(
-      { error: 'Failed to create PDF summary' },
+      { error: 'Failed to fill PDF form' },
       { status: 500 }
     )
   }

@@ -13,7 +13,7 @@ export default function CompletedForm({ pdfUrl, onStartOver }: CompletedFormProp
   const handleDownload = () => {
     const link = document.createElement('a')
     link.href = pdfUrl
-    link.download = 'form-data-summary.pdf'
+    link.download = 'filled-form.pdf'
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
@@ -28,9 +28,9 @@ export default function CompletedForm({ pdfUrl, onStartOver }: CompletedFormProp
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h2 className="text-3xl font-bold text-gray-900 mb-3">Your Data Summary is Ready!</h2>
+        <h2 className="text-3xl font-bold text-gray-900 mb-3">Your Form is Ready!</h2>
         <p className="text-lg text-gray-600">
-          We&apos;ve organized all your information into a clean, printable summary.
+          We&apos;ve filled out your form with the information you provided.
         </p>
       </div>
 
@@ -43,7 +43,7 @@ export default function CompletedForm({ pdfUrl, onStartOver }: CompletedFormProp
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
           </svg>
-          Download Summary PDF
+          Download Filled Form
         </button>
         <button
           onClick={() => setShowPreview(!showPreview)}
@@ -70,7 +70,7 @@ export default function CompletedForm({ pdfUrl, onStartOver }: CompletedFormProp
       {showPreview && (
         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
           <div className="bg-gray-100 px-4 py-3 flex items-center justify-between border-b">
-            <span className="text-sm font-medium text-gray-700">Data Summary Preview</span>
+            <span className="text-sm font-medium text-gray-700">Filled Form Preview</span>
             <div className="flex gap-2">
               <button
                 onClick={() => window.open(pdfUrl, '_blank')}
@@ -86,32 +86,23 @@ export default function CompletedForm({ pdfUrl, onStartOver }: CompletedFormProp
           <iframe
             src={pdfUrl}
             className="w-full h-[800px]"
-            title="Form data summary preview"
+            title="Filled form preview"
           />
         </div>
       )}
 
-      {/* How to use */}
+      {/* Tips */}
       <div className="mt-8 p-6 bg-blue-50 rounded-2xl">
-        <h3 className="font-semibold text-blue-900 mb-3 flex items-center gap-2">
+        <h3 className="font-semibold text-blue-900 mb-2 flex items-center gap-2">
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
-          How to use this summary
+          What&apos;s next?
         </h3>
-        <ul className="text-blue-800 space-y-2 text-sm">
-          <li className="flex items-start gap-2">
-            <span className="font-bold text-blue-600">1.</span>
-            Download and print this summary alongside your original form
-          </li>
-          <li className="flex items-start gap-2">
-            <span className="font-bold text-blue-600">2.</span>
-            Use the summary as a reference to fill in the original form quickly
-          </li>
-          <li className="flex items-start gap-2">
-            <span className="font-bold text-blue-600">3.</span>
-            All your answers are organized by section for easy lookup
-          </li>
+        <ul className="text-blue-800 space-y-1 text-sm">
+          <li>• Review the filled form to ensure all information is placed correctly</li>
+          <li>• Download and print if a physical copy is needed</li>
+          <li>• Sign the form where required after printing</li>
         </ul>
       </div>
     </div>
