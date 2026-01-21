@@ -7,14 +7,25 @@ import { ExtractedField, PageInfo, NormalizedBoundingBox } from './types';
 import * as fs from 'fs';
 import * as path from 'path';
 
-// Load credentials from file
-const credentialsPath = path.join(process.cwd(), 'form-chat-485020-01f77a0be586.json');
+// Load credentials from environment variable (base64) or file
 let credentials: any = null;
 
-try {
-  credentials = JSON.parse(fs.readFileSync(credentialsPath, 'utf-8'));
-} catch {
-  console.warn('Could not load GCP credentials from file, will try environment variables');
+if (process.env.GOOGLE_CREDENTIALS_BASE64) {
+  // Vercel/production: load from base64-encoded env var
+  try {
+    const decoded = Buffer.from(process.env.GOOGLE_CREDENTIALS_BASE64, 'base64').toString('utf-8');
+    credentials = JSON.parse(decoded);
+  } catch (e) {
+    console.error('Failed to parse GOOGLE_CREDENTIALS_BASE64:', e);
+  }
+} else {
+  // Local development: load from file
+  const credentialsPath = path.join(process.cwd(), 'form-chat-485020-01f77a0be586.json');
+  try {
+    credentials = JSON.parse(fs.readFileSync(credentialsPath, 'utf-8'));
+  } catch {
+    console.warn('Could not load GCP credentials from file');
+  }
 }
 
 const projectId = credentials?.project_id || process.env.GCP_PROJECT_ID || 'form-chat-485020';
