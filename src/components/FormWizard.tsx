@@ -209,20 +209,18 @@ export default function FormWizard({ sections, onComplete }: FormWizardProps) {
 
           <div className="flex items-center gap-3">
             <button
+              onClick={handleSkip}
+              className="px-4 py-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-all"
+            >
+              Skip
+            </button>
+            <button
               onClick={handleSkipToEnd}
               className="px-4 py-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-all"
               title="Complete form with current data"
             >
               Skip to End
             </button>
-            {!currentField.required && (
-              <button
-                onClick={handleSkip}
-                className="px-4 py-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-all"
-              >
-                Skip
-              </button>
-            )}
             <button
               onClick={handleContinue}
               disabled={!canContinue}
