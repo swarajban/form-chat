@@ -82,10 +82,10 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
               key={option}
               onClick={() => onChange(option)}
               className={`
-                w-full px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all
+                w-full px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all cursor-pointer
                 ${value === option
-                  ? 'border-primary-500 bg-primary-50 text-primary-700'
-                  : 'border-gray-200 bg-white text-gray-900 hover:border-gray-300 hover:bg-gray-50'
+                  ? 'border-primary-500 bg-primary-50 text-primary-700 shadow-sm'
+                  : 'border-gray-200 bg-white text-gray-900 hover:border-primary-300 hover:bg-primary-50/50 hover:shadow-sm'
                 }
               `}
             >
@@ -117,10 +117,10 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
                 onChange(newValues)
               }}
               className={`
-                w-full px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all
+                w-full px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all cursor-pointer
                 ${selectedValues.includes(option)
-                  ? 'border-primary-500 bg-primary-50 text-primary-700'
-                  : 'border-gray-200 bg-white text-gray-900 hover:border-gray-300 hover:bg-gray-50'
+                  ? 'border-primary-500 bg-primary-50 text-primary-700 shadow-sm'
+                  : 'border-gray-200 bg-white text-gray-900 hover:border-primary-300 hover:bg-primary-50/50 hover:shadow-sm'
                 }
               `}
             >
@@ -129,7 +129,7 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
                   w-6 h-6 rounded-md border-2 flex items-center justify-center transition-all
                   ${selectedValues.includes(option)
                     ? 'border-primary-500 bg-primary-500'
-                    : 'border-gray-300'
+                    : 'border-gray-300 group-hover:border-primary-300'
                   }
                 `}>
                   {selectedValues.includes(option) && (
@@ -153,10 +153,10 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
               key={option}
               onClick={() => onChange(option)}
               className={`
-                w-full px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all
+                w-full px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all cursor-pointer
                 ${value === option
-                  ? 'border-primary-500 bg-primary-50 text-primary-700'
-                  : 'border-gray-200 bg-white text-gray-900 hover:border-gray-300 hover:bg-gray-50'
+                  ? 'border-primary-500 bg-primary-50 text-primary-700 shadow-sm'
+                  : 'border-gray-200 bg-white text-gray-900 hover:border-primary-300 hover:bg-primary-50/50 hover:shadow-sm'
                 }
               `}
             >
@@ -184,10 +184,10 @@ export default function FormFieldInput({ field, value, onChange }: FormFieldInpu
         <button
           onClick={() => onChange(!value)}
           className={`
-            px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all inline-flex items-center gap-3
+            px-5 py-4 text-left text-lg rounded-2xl border-2 transition-all inline-flex items-center gap-3 cursor-pointer
             ${value
-              ? 'border-primary-500 bg-primary-50 text-primary-700'
-              : 'border-gray-200 bg-white text-gray-900 hover:border-gray-300 hover:bg-gray-50'
+              ? 'border-primary-500 bg-primary-50 text-primary-700 shadow-sm'
+              : 'border-gray-200 bg-white text-gray-900 hover:border-primary-300 hover:bg-primary-50/50 hover:shadow-sm'
             }
           `}
         >

@@ -79,10 +79,18 @@ input:focus, textarea:focus, select:focus, button:focus {
   font-weight: 600;
   border-radius: 0.75rem;
   transition: all 0.15s ease;
+  cursor: pointer;
 }
 
 .btn-primary:hover {
   background-color: #0369a1;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.3);
+}
+
+.btn-primary:active {
+  transform: translateY(0);
+  box-shadow: none;
 }
 
 .btn-primary:focus {
@@ -92,6 +100,8 @@ input:focus, textarea:focus, select:focus, button:focus {
 .btn-primary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 .btn-secondary {
@@ -101,10 +111,18 @@ input:focus, textarea:focus, select:focus, button:focus {
   font-weight: 600;
   border-radius: 0.75rem;
   transition: all 0.15s ease;
+  cursor: pointer;
 }
 
 .btn-secondary:hover {
   background-color: #e5e7eb;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.btn-secondary:active {
+  transform: translateY(0);
+  box-shadow: none;
 }
 
 .card {

@@ -32,3 +32,15 @@ Thumbs.db
 
 # Misc
 *.log
+
+# Google Cloud credentials
+*.json
+!package.json
+!package-lock.json
+!tsconfig.json
+
+# OCR training data
+*.traineddata
+
+# Build info
+tsconfig.tsbuildinfo

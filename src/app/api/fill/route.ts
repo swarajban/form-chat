@@ -1,25 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
-import Anthropic from '@anthropic-ai/sdk'
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
-import { CollectedData } from '@/lib/types'
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_KEY,
-})
-
-interface TextAnnotation {
-  text: string
-  page: number
-  x: number
-  y: number
-  fontSize?: number
-}
+import { CollectedData, ExtractedField, PageInfo, FormSection, FormField } from '@/lib/types'
+import { normalizedToPdfCoordinates, calculateFontSize } from '@/lib/document-ai'
 
 export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData()
     const pdfFile = formData.get('pdf') as File
     const dataStr = formData.get('data') as string
+    const extractedFieldsStr = formData.get('extractedFields') as string
+    const pagesStr = formData.get('pages') as string
+    const sectionsStr = formData.get('sections') as string
 
     if (!pdfFile || !dataStr) {
       return NextResponse.json({ error: 'Missing PDF or form data' }, { status: 400 })
@@ -27,152 +18,228 @@ export async function POST(request: NextRequest) {
 
     const collectedData: CollectedData = JSON.parse(dataStr)
 
-    // Format collected data for the prompt
-    const formattedData: { [key: string]: string } = {}
-    for (const [key, value] of Object.entries(collectedData)) {
-      if (Array.isArray(value)) {
-        formattedData[key] = value.join(', ')
-      } else if (typeof value === 'boolean') {
-        formattedData[key] = value ? 'Yes' : 'No'
-      } else if (value) {
-        formattedData[key] = String(value)
-      }
-    }
-
     // Load the original PDF
     const pdfBytes = await pdfFile.arrayBuffer()
-    const base64 = Buffer.from(pdfBytes).toString('base64')
-
-    // Use Claude to determine precise coordinates
-    const response = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
-      max_tokens: 16000,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'document',
-              source: {
-                type: 'base64',
-                media_type: 'application/pdf',
-                data: base64,
-              },
-            },
-            {
-              type: 'text',
-              text: `You are a PDF form filling expert. Your task is to place text at EXACT coordinates on this form.
-
-CRITICAL COORDINATE SYSTEM INFO:
-- PDF uses points (1 inch = 72 points)
-- Letter size: 612 points wide, 792 points tall
-- Origin (0,0) is BOTTOM-LEFT corner
-- Y increases going UP (so y=792 is top, y=0 is bottom)
-- X increases going RIGHT (x=0 is left edge, x=612 is right edge)
-
-FORM LAYOUT REFERENCE (for page 1 of typical medical form):
-- Top margin starts around y=750
-- Each line of text is roughly 18-20 points apart
-- Left margin is around x=50-70
-- Form field blanks (lines) typically start after the label
-- First Name field is usually around x=100, Last Name around x=400
-
-USER'S DATA TO PLACE:
-${JSON.stringify(formattedData, null, 2)}
-
-TASK: Look at each page of the PDF carefully. For each piece of user data, find the EXACT blank field where it belongs and calculate precise coordinates.
-
-OUTPUT FORMAT - Return a JSON array (no markdown):
-[{"text":"value","page":0,"x":123,"y":456,"fontSize":9}]
-
-RULES:
-1. Use fontSize 9 or 10 (small enough to fit in fields)
-2. Place text INSIDE the blank lines, not on top of labels
-3. For checkboxes, use "X" centered in the box
-4. Page numbers are 0-indexed (first page = 0)
-5. Measure carefully - look at where blank underlines START
-6. For multi-word fields, start at the LEFT edge of the blank
-7. Y coordinate should place text ABOVE the underline (add ~3 points)
-8. Only include fields that have data to fill
-
-EXAMPLE for a name field with underline from x=100 to x=200 at y=700:
-{"text":"John","page":0,"x":102,"y":703,"fontSize":9}
-
-Be VERY precise. Look at each field location carefully before outputting coordinates.
-
-Return ONLY the JSON array.`,
-            },
-          ],
-        },
-      ],
-    })
-
-    // Extract the JSON from Claude's response
-    const content = response.content[0]
-    if (content.type !== 'text') {
-      throw new Error('Unexpected response type')
-    }
-
-    let annotations: TextAnnotation[]
-    try {
-      let jsonStr = content.text.trim()
-
-      // Remove markdown code blocks if present
-      if (jsonStr.startsWith('```json')) {
-        jsonStr = jsonStr.slice(7)
-      } else if (jsonStr.startsWith('```')) {
-        jsonStr = jsonStr.slice(3)
-      }
-      if (jsonStr.endsWith('```')) {
-        jsonStr = jsonStr.slice(0, -3)
-      }
-      jsonStr = jsonStr.trim()
-
-      // Find JSON array in response
-      const arrayMatch = jsonStr.match(/\[[\s\S]*\]/)
-      if (arrayMatch) {
-        jsonStr = arrayMatch[0]
-      }
-
-      annotations = JSON.parse(jsonStr)
-
-      if (!Array.isArray(annotations)) {
-        throw new Error('Response is not an array')
-      }
-    } catch (parseError) {
-      console.error('Failed to parse Claude response:', content.text.substring(0, 1000))
-      console.error('Parse error:', parseError)
-      throw new Error('Failed to determine form field positions')
-    }
-
-    console.log(`Placing ${annotations.length} text annotations on PDF`)
-
-    // Load the PDF and add text annotations
     const pdfDoc = await PDFDocument.load(pdfBytes)
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
-    const pages = pdfDoc.getPages()
+    const pdfPages = pdfDoc.getPages()
 
-    for (const annotation of annotations) {
-      const pageIndex = annotation.page || 0
-      if (pageIndex >= 0 && pageIndex < pages.length && annotation.text) {
-        const page = pages[pageIndex]
-        const fontSize = annotation.fontSize || 9
+    // Track fields that couldn't be placed with coordinates
+    const unplacedFields: { label: string; value: string }[] = []
 
-        // Validate coordinates are reasonable
-        const x = Math.max(0, Math.min(612, annotation.x))
-        const y = Math.max(0, Math.min(792, annotation.y))
+    // Parse sections (always needed for estimatedBoundingBox)
+    const sections: FormSection[] = sectionsStr ? JSON.parse(sectionsStr) : []
 
-        try {
-          page.drawText(String(annotation.text), {
-            x: x,
-            y: y,
+    // Check if we have extracted field data from Document AI
+    if (sectionsStr) {
+      const extractedFields: ExtractedField[] = extractedFieldsStr ? JSON.parse(extractedFieldsStr) : []
+      let pages: PageInfo[] = pagesStr ? JSON.parse(pagesStr) : []
+
+      // If no pages from Document AI, create page info from PDF pages
+      if (pages.length === 0) {
+        pages = pdfPages.map((page, idx) => {
+          const { width, height } = page.getSize()
+          return {
+            pageNumber: idx,
+            widthPoints: width,
+            heightPoints: height,
+            widthPixels: width * (200 / 72), // Estimate pixels at 200 DPI
+            heightPixels: height * (200 / 72),
+          }
+        })
+      }
+
+      console.log(`Filling PDF using ${extractedFields.length} Document AI extracted fields`)
+
+      // Build a map from UI field ID to form field definition
+      const formFieldMap = new Map<string, FormField>()
+      for (const section of sections) {
+        for (const field of section.fields) {
+          formFieldMap.set(field.id, field)
+        }
+      }
+
+      // Build a map of extracted fields by ID
+      const extractedFieldMap = new Map<string, ExtractedField>()
+      for (const field of extractedFields) {
+        extractedFieldMap.set(field.id, field)
+      }
+
+      // Process each collected data value
+      for (const [uiFieldId, value] of Object.entries(collectedData)) {
+        if (value === undefined || value === null || value === '') continue
+
+        const formField = formFieldMap.get(uiFieldId)
+        if (!formField) {
+          console.log(`Form field not found for UI field: ${uiFieldId}`)
+          continue
+        }
+
+        const extractedFieldIds = formField.extractedFieldIds || []
+
+        // Handle based on field type
+        if (formField.type === 'radio') {
+          // Radio: only check the option that matches the selected value
+          const selectedValue = String(value).toLowerCase().trim()
+          let placed = false
+
+          for (const extractedFieldId of extractedFieldIds) {
+            const extractedField = extractedFieldMap.get(extractedFieldId)
+            if (!extractedField) continue
+
+            // Use EXACT match for radio buttons
+            const fieldName = extractedField.fieldName.toLowerCase().trim()
+            if (fieldName === selectedValue) {
+              writeCheckmark(extractedField, pages, pdfPages, font)
+              placed = true
+            }
+          }
+
+          if (!placed && extractedFieldIds.length === 0) {
+            unplacedFields.push({ label: formField.label, value: String(value) })
+          }
+        } else if (formField.type === 'multiselect' || formField.type === 'checkbox') {
+          // Multiselect/Checkbox: check all selected options
+          const selectedValues = Array.isArray(value) ? value : [value]
+          let anyPlaced = false
+
+          for (const selectedOption of selectedValues) {
+            for (const extractedFieldId of extractedFieldIds) {
+              const extractedField = extractedFieldMap.get(extractedFieldId)
+              if (!extractedField) continue
+
+              // Use exact match for multiselect too
+              const optionStr = String(selectedOption).toLowerCase().trim()
+              const fieldName = extractedField.fieldName.toLowerCase().trim()
+              if (fieldName === optionStr) {
+                writeCheckmark(extractedField, pages, pdfPages, font)
+                anyPlaced = true
+              }
+            }
+          }
+
+          if (!anyPlaced && extractedFieldIds.length === 0) {
+            const displayValue = Array.isArray(value) ? value.join(', ') : String(value)
+            unplacedFields.push({ label: formField.label, value: displayValue })
+          }
+        } else {
+          // Text fields
+          const textValue = String(value)
+          let placed = false
+
+          // First try Document AI extracted fields
+          for (const extractedFieldId of extractedFieldIds) {
+            const extractedField = extractedFieldMap.get(extractedFieldId)
+            if (extractedField) {
+              writeTextField(extractedField, textValue, pages, pdfPages, font)
+              placed = true
+            }
+          }
+
+          // If no Document AI coordinates, try Claude's estimated bounding box
+          if (!placed && formField.estimatedBoundingBox) {
+            const bbox = formField.estimatedBoundingBox
+            const pageInfo = pages.find(p => p.pageNumber === bbox.pageNumber)
+            const page = pdfPages[bbox.pageNumber]
+
+            if (page && pageInfo) {
+              const { width: actualWidth, height: actualHeight } = page.getSize()
+              const { x, y, width, height } = normalizedToPdfCoordinates(
+                { xMin: bbox.xMin, xMax: bbox.xMax, yMin: bbox.yMin, yMax: bbox.yMax },
+                { ...pageInfo, widthPoints: actualWidth, heightPoints: actualHeight },
+                { left: 2, bottom: 2 }
+              )
+
+              const fontSize = calculateFontSize(textValue, width, height, 10, 6)
+
+              try {
+                page.drawText(textValue, {
+                  x,
+                  y,
+                  size: fontSize,
+                  font,
+                  color: rgb(0, 0, 0),
+                })
+                console.log(`Drew text "${textValue}" at estimated position (${x.toFixed(1)}, ${y.toFixed(1)}) page ${bbox.pageNumber}`)
+                placed = true
+              } catch (error) {
+                console.error(`Error writing "${textValue}" at estimated position:`, error)
+              }
+            }
+          }
+
+          // If still no coordinates available, add to unplaced list
+          if (!placed) {
+            unplacedFields.push({ label: formField.label, value: textValue })
+          }
+        }
+      }
+    } else {
+      // No Document AI data - all fields are unplaced
+      for (const [key, value] of Object.entries(collectedData)) {
+        if (!value) continue
+        let displayValue: string
+        if (Array.isArray(value)) {
+          displayValue = value.join(', ')
+        } else if (typeof value === 'boolean') {
+          displayValue = value ? 'Yes' : 'No'
+        } else {
+          displayValue = String(value)
+        }
+        const label = key.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+        unplacedFields.push({ label, value: displayValue })
+      }
+    }
+
+    // Add summary of unplaced fields to a new page at the end
+    if (unplacedFields.length > 0) {
+      console.log(`Adding summary page for ${unplacedFields.length} unplaced fields`)
+      const summaryPage = pdfDoc.addPage([612, 792]) // Letter size
+
+      let yPosition = 750
+      const lineHeight = 16
+      const fontSize = 10
+      const titleSize = 14
+
+      summaryPage.drawText('Form Data Summary', {
+        x: 50,
+        y: yPosition,
+        size: titleSize,
+        font,
+        color: rgb(0, 0, 0),
+      })
+      yPosition -= lineHeight * 2
+
+      for (const field of unplacedFields) {
+        // Truncate long values
+        let displayValue = field.value
+        if (displayValue.length > 70) {
+          displayValue = displayValue.substring(0, 67) + '...'
+        }
+
+        const text = `${field.label}: ${displayValue}`
+
+        if (yPosition < 50) {
+          // Add a new page if we run out of space
+          yPosition = 750
+          const newPage = pdfDoc.addPage([612, 792])
+          newPage.drawText(text, {
+            x: 50,
+            y: yPosition,
             size: fontSize,
-            font: font,
+            font,
             color: rgb(0, 0, 0),
           })
-        } catch (drawError) {
-          console.error(`Error drawing text "${annotation.text}" at (${x}, ${y}):`, drawError)
+        } else {
+          summaryPage.drawText(text, {
+            x: 50,
+            y: yPosition,
+            size: fontSize,
+            font,
+            color: rgb(0, 0, 0),
+          })
         }
+        yPosition -= lineHeight
       }
     }
 
@@ -192,5 +259,91 @@ Return ONLY the JSON array.`,
       { error: 'Failed to fill PDF form' },
       { status: 500 }
     )
+  }
+}
+
+/**
+ * Write a checkmark to a checkbox/radio field
+ */
+function writeCheckmark(
+  field: ExtractedField,
+  pages: PageInfo[],
+  pdfPages: any[],
+  font: any
+) {
+  const pageInfo = pages.find(p => p.pageNumber === field.pageNumber)
+  if (!pageInfo) {
+    console.log(`Page info not found for page ${field.pageNumber}`)
+    return
+  }
+
+  const page = pdfPages[field.pageNumber]
+  if (!page) {
+    console.log(`PDF page not found: ${field.pageNumber}`)
+    return
+  }
+
+  const { width: actualWidth, height: actualHeight } = page.getSize()
+
+  const { x, y, width, height } = normalizedToPdfCoordinates(
+    field.valueBoundingBox,
+    { ...pageInfo, widthPoints: actualWidth, heightPoints: actualHeight },
+    { left: 0, bottom: 0 }
+  )
+
+  const checkSize = Math.min(8, Math.min(width, height) * 0.9)
+  const centerX = x + (width - checkSize * 0.6) / 2
+  const centerY = y + (height - checkSize) / 2
+
+  try {
+    page.drawText('X', {
+      x: centerX,
+      y: centerY,
+      size: checkSize,
+      font,
+      color: rgb(0, 0, 0),
+    })
+    console.log(`Drew checkmark for "${field.fieldName}" at (${centerX.toFixed(1)}, ${centerY.toFixed(1)})`)
+  } catch (error) {
+    console.error(`Error writing checkmark to field ${field.fieldName}:`, error)
+  }
+}
+
+/**
+ * Write text to a text field
+ */
+function writeTextField(
+  field: ExtractedField,
+  text: string,
+  pages: PageInfo[],
+  pdfPages: any[],
+  font: any
+) {
+  const pageInfo = pages.find(p => p.pageNumber === field.pageNumber)
+  if (!pageInfo) return
+
+  const page = pdfPages[field.pageNumber]
+  if (!page) return
+
+  const { width: actualWidth, height: actualHeight } = page.getSize()
+
+  const { x, y, width, height } = normalizedToPdfCoordinates(
+    field.valueBoundingBox,
+    { ...pageInfo, widthPoints: actualWidth, heightPoints: actualHeight },
+    { left: 2, bottom: 2 }
+  )
+
+  const fontSize = calculateFontSize(text, width, height, 10, 6)
+
+  try {
+    page.drawText(text, {
+      x,
+      y,
+      size: fontSize,
+      font,
+      color: rgb(0, 0, 0),
+    })
+  } catch (error) {
+    console.error(`Error writing "${text}" to field ${field.fieldName}:`, error)
   }
 }

@@ -4,13 +4,15 @@ import { useState } from 'react'
 import FileUpload from '@/components/FileUpload'
 import FormWizard from '@/components/FormWizard'
 import CompletedForm from '@/components/CompletedForm'
-import { FormSection, CollectedData } from '@/lib/types'
+import { FormSection, CollectedData, ExtractedField, PageInfo } from '@/lib/types'
 
-type AppState = 'upload' | 'analyzing' | 'filling' | 'complete'
+type AppState = 'upload' | 'analyzing' | 'filling' | 'generating' | 'complete'
 
 export default function Home() {
   const [appState, setAppState] = useState<AppState>('upload')
   const [formSections, setFormSections] = useState<FormSection[]>([])
+  const [extractedFields, setExtractedFields] = useState<ExtractedField[]>([])
+  const [pages, setPages] = useState<PageInfo[]>([])
   const [collectedData, setCollectedData] = useState<CollectedData>({})
   const [pdfFile, setPdfFile] = useState<File | null>(null)
   const [filledPdfUrl, setFilledPdfUrl] = useState<string | null>(null)
@@ -36,6 +38,8 @@ export default function Home() {
 
       const data = await response.json()
       setFormSections(data.sections)
+      setExtractedFields(data.extractedFields || [])
+      setPages(data.pages || [])
       setAppState('filling')
     } catch (err) {
       console.error('Error analyzing form:', err)
@@ -46,6 +50,7 @@ export default function Home() {
 
   const handleFormComplete = async (data: CollectedData) => {
     setCollectedData(data)
+    setAppState('generating')
 
     if (!pdfFile) return
 
@@ -53,6 +58,13 @@ export default function Home() {
       const formData = new FormData()
       formData.append('pdf', pdfFile)
       formData.append('data', JSON.stringify(data))
+
+      // Pass Document AI extracted data if available
+      if (extractedFields.length > 0) {
+        formData.append('extractedFields', JSON.stringify(extractedFields))
+        formData.append('pages', JSON.stringify(pages))
+        formData.append('sections', JSON.stringify(formSections))
+      }
 
       const response = await fetch('/api/fill', {
         method: 'POST',
@@ -70,12 +82,15 @@ export default function Home() {
     } catch (err) {
       console.error('Error filling form:', err)
       setError('Failed to generate the filled form. Please try again.')
+      setAppState('filling')
     }
   }
 
   const handleStartOver = () => {
     setAppState('upload')
     setFormSections([])
+    setExtractedFields([])
+    setPages([])
     setCollectedData({})
     setPdfFile(null)
     setFilledPdfUrl(null)
@@ -176,7 +191,9 @@ export default function Home() {
               <div className="absolute inset-0 border-4 border-primary-600 rounded-full border-t-transparent animate-spin"></div>
             </div>
             <h2 className="text-2xl font-bold text-gray-900 mb-2">Analyzing Your Form</h2>
-            <p className="text-gray-600">Our AI is reading through your form to create a personalized experience...</p>
+            <p className="text-gray-600 text-center max-w-md">
+              Using Document AI to extract form fields and their positions...
+            </p>
           </div>
         )}
 
@@ -185,6 +202,19 @@ export default function Home() {
             sections={formSections}
             onComplete={handleFormComplete}
           />
+        )}
+
+        {appState === 'generating' && (
+          <div className="flex flex-col items-center justify-center py-20 animate-fade-in">
+            <div className="w-16 h-16 mb-6 relative">
+              <div className="absolute inset-0 border-4 border-green-200 rounded-full"></div>
+              <div className="absolute inset-0 border-4 border-green-600 rounded-full border-t-transparent animate-spin"></div>
+            </div>
+            <h2 className="text-2xl font-bold text-gray-900 mb-2">Generating Your Filled Form</h2>
+            <p className="text-gray-600 text-center max-w-md">
+              Placing your data at the exact field positions...
+            </p>
+          </div>
         )}
 
         {appState === 'complete' && filledPdfUrl && (

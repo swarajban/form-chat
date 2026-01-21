@@ -90,6 +90,11 @@ export default function FormWizard({ sections, onComplete }: FormWizardProps) {
     goToNext()
   }
 
+  const handleSkipToEnd = () => {
+    // Complete form with whatever data we have so far
+    onComplete(formData)
+  }
+
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -194,7 +199,7 @@ export default function FormWizard({ sections, onComplete }: FormWizardProps) {
           <button
             onClick={goToPrevious}
             disabled={currentSectionIndex === 0 && currentFieldIndex === 0}
-            className="flex items-center gap-2 px-4 py-2 text-gray-600 hover:text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-2 px-4 py-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-all"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -203,10 +208,17 @@ export default function FormWizard({ sections, onComplete }: FormWizardProps) {
           </button>
 
           <div className="flex items-center gap-3">
+            <button
+              onClick={handleSkipToEnd}
+              className="px-4 py-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-all"
+              title="Complete form with current data"
+            >
+              Skip to End
+            </button>
             {!currentField.required && (
               <button
                 onClick={handleSkip}
-                className="px-4 py-2 text-gray-500 hover:text-gray-700 transition-colors"
+                className="px-4 py-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-all"
               >
                 Skip
               </button>
