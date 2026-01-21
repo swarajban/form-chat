@@ -14,6 +14,7 @@ export default function FormWizard({ sections, onComplete }: FormWizardProps) {
   const [currentFieldIndex, setCurrentFieldIndex] = useState(0)
   const [formData, setFormData] = useState<CollectedData>({})
   const [isTransitioning, setIsTransitioning] = useState(false)
+  const [visitedFields, setVisitedFields] = useState<Set<string>>(new Set())
 
   // Flatten all fields for progress calculation
   const allFields = sections.flatMap(s => s.fields)
@@ -31,6 +32,11 @@ export default function FormWizard({ sections, onComplete }: FormWizardProps) {
   const goToNext = useCallback(() => {
     if (isTransitioning) return
 
+    // Mark current field as visited
+    if (currentField) {
+      setVisitedFields(prev => new Set(prev).add(currentField.id))
+    }
+
     setIsTransitioning(true)
 
     setTimeout(() => {
@@ -46,7 +52,7 @@ export default function FormWizard({ sections, onComplete }: FormWizardProps) {
       }
       setIsTransitioning(false)
     }, 300)
-  }, [currentFieldIndex, currentSection?.fields.length, currentSectionIndex, sections.length, formData, onComplete, isTransitioning])
+  }, [currentFieldIndex, currentSection?.fields.length, currentSectionIndex, sections.length, formData, onComplete, isTransitioning, currentField])
 
   const goToPrevious = useCallback(() => {
     if (isTransitioning) return
@@ -111,6 +117,12 @@ export default function FormWizard({ sections, onComplete }: FormWizardProps) {
   const isLastField = currentSectionIndex === sections.length - 1 &&
     currentFieldIndex === currentSection?.fields.length - 1
 
+  // Check if a section is complete (all fields visited)
+  const isSectionComplete = (sectionIndex: number) => {
+    const section = sections[sectionIndex]
+    return section.fields.every(field => visitedFields.has(field.id))
+  }
+
   const canContinue = !currentField?.required ||
     (formData[currentField?.id] !== undefined &&
      formData[currentField?.id] !== '' &&
@@ -142,38 +154,41 @@ export default function FormWizard({ sections, onComplete }: FormWizardProps) {
 
       {/* Section indicator - clickable to jump */}
       <div className="flex gap-2 mb-8 overflow-x-auto pb-2">
-        {sections.map((section, idx) => (
-          <button
-            key={section.id}
-            onClick={() => {
-              if (idx !== currentSectionIndex) {
-                setIsTransitioning(true)
-                setTimeout(() => {
-                  setCurrentSectionIndex(idx)
-                  setCurrentFieldIndex(0)
-                  setIsTransitioning(false)
-                }, 300)
-              }
-            }}
-            className={`
-              flex-shrink-0 px-4 py-2 rounded-full text-sm font-medium transition-all cursor-pointer
-              hover:scale-105
-              ${idx === currentSectionIndex
-                ? 'bg-primary-100 text-primary-700'
-                : idx < currentSectionIndex
-                  ? 'bg-green-100 text-green-700 hover:bg-green-200'
-                  : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
-              }
-            `}
-          >
-            {idx < currentSectionIndex && (
-              <svg className="w-4 h-4 inline mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-              </svg>
-            )}
-            {section.title}
-          </button>
-        ))}
+        {sections.map((section, idx) => {
+          const isComplete = isSectionComplete(idx)
+          return (
+            <button
+              key={section.id}
+              onClick={() => {
+                if (idx !== currentSectionIndex) {
+                  setIsTransitioning(true)
+                  setTimeout(() => {
+                    setCurrentSectionIndex(idx)
+                    setCurrentFieldIndex(0)
+                    setIsTransitioning(false)
+                  }, 300)
+                }
+              }}
+              className={`
+                flex-shrink-0 px-4 py-2 rounded-full text-sm font-medium transition-all cursor-pointer
+                hover:scale-105
+                ${idx === currentSectionIndex
+                  ? 'bg-primary-100 text-primary-700'
+                  : isComplete
+                    ? 'bg-green-100 text-green-700 hover:bg-green-200'
+                    : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                }
+              `}
+            >
+              {isComplete && (
+                <svg className="w-4 h-4 inline mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                </svg>
+              )}
+              {section.title}
+            </button>
+          )
+        })}
       </div>
 
       {/* Main content area */}
